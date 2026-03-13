@@ -61,38 +61,47 @@ def parse_products_listing(html: str, base_url: str, category: str = "", subcate
     soup = BeautifulSoup(html, 'html.parser')
     products = []
     
-    # Find product containers with class 'product'
-    product_containers = soup.find_all('div', class_='product')
+    # Find product containers - they're in div.card.thumbnail
+    product_containers = soup.find_all('div', class_='thumbnail')
     
     for container in product_containers:
         try:
-            # Get title from h2 or product-name
-            title_elem = container.find(['h2', 'h3', 'p', 'a'])
-            title = ""
-            product_url = ""
+            # Get title from a.title link
+            link_elem = container.find('a', class_='title')
+            if not link_elem:
+                link_elem = container.find('a', href=lambda x: x and '/product/' in str(x))
             
-            # Find link in container
-            link_elem = container.find('a', href=lambda x: x and '/product/' in x)
-            if link_elem:
-                product_url = normalize_url(link_elem.get('href'), base_url)
-                # Get title from link if not found elsewhere
-                if not title:
-                    title = clean_text(link_elem.get_text())
+            if not link_elem:
+                continue
             
-            # Find title if not set yet
-            if not title and title_elem:
-                title = clean_text(title_elem.get_text())
+            title = clean_text(link_elem.get_text())
+            product_url = normalize_url(link_elem.get('href'), base_url)
             
-            # Get price from h4
-            price_elem = container.find('h4')
+            # Get price from span[itemprop="price"]
+            price_elem = container.find('span', {'itemprop': 'price'})
             price_text = price_elem.get_text() if price_elem else ""
             price = parse_price(price_text)
+            
+            # Get description
+            description = ""
+            desc_elem = container.find('p', class_='description')
+            if desc_elem:
+                description = clean_text(desc_elem.get_text())
             
             # Get image
             image_url = ""
             img_elem = container.find('img')
             if img_elem and img_elem.get('src'):
                 image_url = normalize_url(img_elem.get('src'), base_url)
+            
+            # Get review count
+            review_count = 0
+            review_elem = container.find(string=lambda text: text and 'review' in str(text).lower())
+            if review_elem:
+                import re
+                match = re.search(r'\d+', str(review_elem))
+                if match:
+                    review_count = int(match.group())
             
             if title and product_url:
                 products.append({
@@ -101,8 +110,8 @@ def parse_products_listing(html: str, base_url: str, category: str = "", subcate
                     'product_url': product_url,
                     'category': category,
                     'subcategory': subcategory,
-                    'description': "",
-                    'review_count': 0,
+                    'description': description,
+                    'review_count': review_count,
                     'image_url': image_url,
                     'specification': ""
                 })
