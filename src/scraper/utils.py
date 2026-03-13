@@ -48,15 +48,41 @@ def deduplicate_products(products: list) -> list:
     """
     Remove duplicate products based on product URL.
     Maintains order of first occurrence.
+    Also removes near-duplicates with identical titles.
     """
     seen_urls = set()
+    seen_titles = {}
     deduped = []
+    duplicates_count = 0
     
     for product in products:
-        url = product.get('product_url', '')
-        if url and url not in seen_urls:
+        url = product.get('product_url', '').strip()
+        title = product.get('title', '').strip().lower()
+        
+        # Check for URL-based duplicates
+        if url and url in seen_urls:
+            duplicates_count += 1
+            continue
+        
+        # Check for title-based near-duplicates (same title in same subcategory)
+        subcat = product.get('subcategory', '')
+        title_key = f"{subcat}:{title}"
+        
+        if title and title_key in seen_titles:
+            # Keep first occurrence, skip duplicates
+            duplicates_count += 1
+            continue
+        
+        # This is a new product
+        if url:
             seen_urls.add(url)
-            deduped.append(product)
+        if title:
+            seen_titles[title_key] = True
+        
+        deduped.append(product)
+    
+    if duplicates_count > 0:
+        print(f"Removed {duplicates_count} duplicate products")
     
     return deduped
 
