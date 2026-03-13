@@ -106,7 +106,8 @@ def parse_products_listing(html: str, base_url: str, category: str = "", subcate
 def parse_product_detail(html: str, base_url: str) -> Dict:
     """
     Parse product detail page and extract rich information.
-    Returns dict with: description, image_url, specification, review_count
+    Extracts: description, image_url, specification, review_count
+    Returns dict with all extracted details.
     """
     soup = BeautifulSoup(html, 'html.parser')
     details = {
@@ -117,29 +118,49 @@ def parse_product_detail(html: str, base_url: str) -> Dict:
     }
     
     try:
-        # Get product image
+        # Get product image - try multiple selectors
         img_elem = soup.find('img', class_='productImage')
+        if not img_elem:
+            img_elem = soup.find('img', class_='product-image')
+        if not img_elem:
+            img_elem = soup.find('img', {'data-product': True})
+        
         if img_elem and img_elem.get('src'):
             details['image_url'] = normalize_url(img_elem.get('src'), base_url)
         
-        # Get description
-        desc_elem = soup.find('p')
+        # Get description - try main content areas
+        desc_elem = soup.find('p', class_='description')
+        if not desc_elem:
+            desc_elem = soup.find('div', class_='description')
+        if not desc_elem:
+            desc_elem = soup.find('p')
+        
         if desc_elem:
             details['description'] = clean_text(desc_elem.get_text())
         
         # Get review count / ratings
         review_elem = soup.find('p', class_='review-count')
+        if not review_elem:
+            review_elem = soup.find(string=lambda text: text and 'review' in text.lower())
+        
         if review_elem:
-            text = review_elem.get_text()
+            text = review_elem.get_text() if hasattr(review_elem, 'get_text') else str(review_elem)
             import re
             match = re.search(r'\d+', text)
             if match:
                 details['review_count'] = int(match.group())
         
-        # Get specification (availability or stock)
+        # Get specification - try multiple approaches
         spec_elem = soup.find(string=lambda text: text and 'avail' in text.lower())
         if spec_elem:
-            details['specification'] = clean_text(spec_elem.parent.get_text())
+            parent = spec_elem.parent
+            if parent:
+                details['specification'] = clean_text(parent.get_text())
+        
+        if not details['specification']:
+            spec_elem = soup.find('div', class_='specification')
+            if spec_elem:
+                details['specification'] = clean_text(spec_elem.get_text())
         
     except Exception as e:
         print(f"Error parsing product detail: {e}")
