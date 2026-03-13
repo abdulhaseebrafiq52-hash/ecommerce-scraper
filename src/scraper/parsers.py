@@ -7,25 +7,36 @@ from .utils import clean_text, parse_price, normalize_url
 def parse_categories(html: str, base_url: str) -> List[Dict]:
     """
     Parse main catalog page and extract categories with links.
+    Discovers categories from navigation menu.
     Returns list of dicts with: name, url
     """
     soup = BeautifulSoup(html, 'html.parser')
     categories = []
     
-    # Find the nav area with category links
+    # Find the nav area with category links (side-menu or primary nav)
     nav_panel = soup.find('div', class_='side-menu')
+    if not nav_panel:
+        nav_panel = soup.find('nav')
+    if not nav_panel:
+        nav_panel = soup.find('ul', class_='nav')
+    
     if not nav_panel:
         return categories
     
+    # Extract category links, filtering out duplicates
+    seen_urls = set()
     for link in nav_panel.find_all('a', recursive=True):
         text = clean_text(link.get_text())
         href = link.get('href')
         
         if text and href:
-            categories.append({
-                'name': text,
-                'url': normalize_url(href, base_url)
-            })
+            full_url = normalize_url(href, base_url)
+            if full_url not in seen_urls:
+                seen_urls.add(full_url)
+                categories.append({
+                    'name': text,
+                    'url': full_url
+                })
     
     return categories
 
@@ -33,25 +44,36 @@ def parse_categories(html: str, base_url: str) -> List[Dict]:
 def parse_subcategories(html: str, base_url: str) -> List[Dict]:
     """
     Parse category page and extract subcategories.
+    Discovers subcategory links from all navigation areas.
     Returns list of dicts with: name, url
     """
     soup = BeautifulSoup(html, 'html.parser')
     subcategories = []
     
-    # Find subcategory links on listing pages
+    # Find subcategory links on category pages
     nav_panel = soup.find('div', class_='side-menu')
+    if not nav_panel:
+        nav_panel = soup.find('nav')
+    if not nav_panel:
+        nav_panel = soup.find('ul', class_='nav')
+    
     if not nav_panel:
         return subcategories
     
+    # Extract subcategory links, filtering out duplicates
+    seen_urls = set()
     for link in nav_panel.find_all('a', recursive=True):
         text = clean_text(link.get_text())
         href = link.get('href')
         
         if text and href:
-            subcategories.append({
-                'name': text,
-                'url': normalize_url(href, base_url)
-            })
+            full_url = normalize_url(href, base_url)
+            if full_url not in seen_urls:
+                seen_urls.add(full_url)
+                subcategories.append({
+                    'name': text,
+                    'url': full_url
+                })
     
     return subcategories
 
