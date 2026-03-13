@@ -1,0 +1,4 @@
+subcategory,total_products,avg_price,min_price,max_price,missing_descriptions,duplicates_removed
+Laptops,29,636.75,299.0,1311.99,0,31
+Tablets,15,234.59,69.99,603.99,0,0
+Touch,6,150.99,24.99,499.99,0,0
