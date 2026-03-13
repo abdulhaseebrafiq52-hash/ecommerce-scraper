@@ -173,21 +173,31 @@ def parse_product_detail(html: str, base_url: str) -> Dict:
 def parse_pagination(html: str, base_url: str) -> Optional[str]:
     """
     Parse product listing page and extract next page URL.
+    Returns next page URL or None if no next page.
     """
     try:
         soup = BeautifulSoup(html, 'html.parser')
+        import re
         
-        # Look for "Next"  link in pagination
+        # Try to find "Next" link
         for link in soup.find_all('a'):
-            text = link.get_text().strip()
+            text = link.get_text().strip().lower()
             href = link.get('href', '')
             
-            if ('next' in text.lower() or '»' in text) and href:
+            if ('next' in text or '»' in link.get_text()) and href:
                 return normalize_url(href, base_url)
         
-        # Alternative: look for page=N+1 pattern
-        import re
-        current_match = re.search(r'page=(\d+)', str(soup))
+        # Alternative: check if we're on a page and increment it
+        current_page_match = re.search(r'[\?&]page=(\d+)', str(soup))
+        if current_page_match:
+            # Look for a link with page=N+1
+            current_page = int(current_page_match.group(1))
+            next_page = current_page + 1
+            
+            for link in soup.find_all('a'):
+                href = link.get('href', '')
+                if f'page={next_page}' in href:
+                    return normalize_url(href, base_url)
         
     except Exception as e:
         print(f"Error parsing pagination: {e}")
