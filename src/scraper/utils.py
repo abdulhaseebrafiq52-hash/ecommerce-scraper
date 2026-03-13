@@ -7,9 +7,28 @@ from urllib.parse import urljoin
 def normalize_url(url: str, base_url: str) -> str:
     """
     Join a relative or absolute URL with base URL.
-    Handles URL resolution correctly.
+    Handles URL resolution correctly for all cases.
+    - Absolute URLs are returned as-is
+    - Relative URLs are joined with base URL
+    - Fragment identifiers are preserved
     """
-    return urljoin(base_url, url)
+    if not url:
+        return ""
+    
+    url = str(url).strip()
+    
+    # Handle empty or fragment-only URLs
+    if url.startswith('#'):
+        return base_url + url
+    
+    # Handle protocol-relative URLs
+    if url.startswith('//'):
+        return 'https:' + url
+    
+    # Use urljoin for proper URL joining
+    result = urljoin(base_url, url)
+    
+    return result
 
 
 def clean_text(text: Optional[str]) -> str:
