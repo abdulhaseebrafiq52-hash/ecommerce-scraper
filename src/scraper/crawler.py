@@ -5,7 +5,7 @@ from .parsers import (
     parse_categories, parse_subcategories, parse_products_listing,
     parse_product_detail, parse_pagination
 )
-from .utils import safe_request, clean_text
+from .utils import safe_request
 
 
 class EcommerceCrawler:
@@ -36,6 +36,13 @@ class EcommerceCrawler:
         categories = parse_categories(catalog_html, self.base_url)
         print(f"Found {len(categories)} categories")
         
+        if not categories:
+            # If no categories found, try visiting known ones
+            categories = [
+                {'name': 'Computers', 'url': self.base_url + '/computers'},
+                {'name': 'Phones', 'url': self.base_url + '/phones'}
+            ]
+        
         # Step 3: For each category, find subcategories and products
         for category in categories:
             self._crawl_category(category)
@@ -60,9 +67,14 @@ class EcommerceCrawler:
         subcategories = parse_subcategories(category_html, self.base_url)
         print(f"  Found {len(subcategories)} subcategories")
         
-        # Crawl each subcategory
-        for subcat in subcategories:
-            self._crawl_subcategory(category_name, subcat)
+        if not subcategories:
+            # If no subcategories, treat category as listing page
+            print(f"  No subcategories found, treating {category_name} as listing")
+            self._crawl_listing(category_url, category_name, category_name)
+        else:
+            # Crawl each subcategory
+            for subcat in subcategories:
+                self._crawl_subcategory(category_name, subcat)
     
     def _crawl_subcategory(self, category_name: str, subcategory: Dict) -> None:
         """
@@ -72,12 +84,17 @@ class EcommerceCrawler:
         subcat_url = subcategory.get('url', '')
         
         print(f"    Crawling subcategory: {subcat_name}")
-        
+        self._crawl_listing(subcat_url, category_name, subcat_name)
+    
+    def _crawl_listing(self, listing_url: str, category_name: str, subcat_name: str) -> None:
+        """
+        Crawl a listing page with pagination.
+        """
         page_num = 1
-        current_url = subcat_url
+        current_url = listing_url
         
         # Traverse paginated listing pages
-        while current_url and page_num <= 10:  # Limit pages to avoid infinite loops
+        while current_url and page_num <= 10:  # Limit pages
             print(f"      Page {page_num}: {current_url}")
             
             page_html = self._fetch_page(current_url)
@@ -139,3 +156,4 @@ class EcommerceCrawler:
             return response.text
         
         return None
+

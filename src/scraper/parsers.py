@@ -7,36 +7,24 @@ from .utils import clean_text, parse_price, normalize_url
 def parse_categories(html: str, base_url: str) -> List[Dict]:
     """
     Parse main catalog page and extract categories with links.
-    Discovers categories from navigation menu.
-    Returns list of dicts with: name, url
+    Looks for category links in navigation areas.
     """
     soup = BeautifulSoup(html, 'html.parser')
     categories = []
-    
-    # Find the nav area with category links (side-menu or primary nav)
-    nav_panel = soup.find('div', class_='side-menu')
-    if not nav_panel:
-        nav_panel = soup.find('nav')
-    if not nav_panel:
-        nav_panel = soup.find('ul', class_='nav')
-    
-    if not nav_panel:
-        return categories
-    
-    # Extract category links, filtering out duplicates
     seen_urls = set()
-    for link in nav_panel.find_all('a', recursive=True):
+    
+    # Find all links that look like category links
+    for link in soup.find_all('a'):
+        href = link.get('href', '')
         text = clean_text(link.get_text())
-        href = link.get('href')
         
-        if text and href:
-            full_url = normalize_url(href, base_url)
-            if full_url not in seen_urls:
-                seen_urls.add(full_url)
-                categories.append({
-                    'name': text,
-                    'url': full_url
-                })
+        # Filter for category-like links (e.g., /computers, /phones)
+        if href and '/static/' in href and not '/product/' in href:
+            if '/static/computers' in href or '/static/phones' in href:
+                full_url = normalize_url(href, base_url)
+                if full_url not in seen_urls and text:
+                    seen_urls.add(full_url)
+                    categories.append({'name': text, 'url': full_url})
     
     return categories
 
@@ -44,36 +32,24 @@ def parse_categories(html: str, base_url: str) -> List[Dict]:
 def parse_subcategories(html: str, base_url: str) -> List[Dict]:
     """
     Parse category page and extract subcategories.
-    Discovers subcategory links from all navigation areas.
-    Returns list of dicts with: name, url
     """
     soup = BeautifulSoup(html, 'html.parser')
     subcategories = []
-    
-    # Find subcategory links on category pages
-    nav_panel = soup.find('div', class_='side-menu')
-    if not nav_panel:
-        nav_panel = soup.find('nav')
-    if not nav_panel:
-        nav_panel = soup.find('ul', class_='nav')
-    
-    if not nav_panel:
-        return subcategories
-    
-    # Extract subcategory links, filtering out duplicates
     seen_urls = set()
-    for link in nav_panel.find_all('a', recursive=True):
+    
+    # Find subcategory links (nested category paths)
+    for link in soup.find_all('a'):
+        href = link.get('href', '')
         text = clean_text(link.get_text())
-        href = link.get('href')
         
-        if text and href:
-            full_url = normalize_url(href, base_url)
-            if full_url not in seen_urls:
-                seen_urls.add(full_url)
-                subcategories.append({
-                    'name': text,
-                    'url': full_url
-                })
+        # Filter for subcategory-like links (e.g., /laptops, /tablets in /computers)
+        if href and '/static/' in href and not '/product/' in href:
+            # Check if it's a subcategory (has / after /static/)
+            if href.count('/') > 4:  # /test-sites/e-commerce/static/computers/laptops = 6 slashes
+                full_url = normalize_url(href, base_url)
+                if full_url not in seen_urls and text:
+                    seen_urls.add(full_url)
+                    subcategories.append({'name': text, 'url': full_url})
     
     return subcategories
 
@@ -81,30 +57,42 @@ def parse_subcategories(html: str, base_url: str) -> List[Dict]:
 def parse_products_listing(html: str, base_url: str, category: str = "", subcategory: str = "") -> List[Dict]:
     """
     Parse product listing page and extract product links and basic info.
-    Returns list of dicts with: title, price, product_url, category, subcategory, page_number
     """
     soup = BeautifulSoup(html, 'html.parser')
     products = []
     
-    # Find product containers
+    # Find product containers with class 'product'
     product_containers = soup.find_all('div', class_='product')
     
     for container in product_containers:
         try:
-            # Get title
-            title_elem = container.find('h2')
-            title = clean_text(title_elem.get_text()) if title_elem else ""
-            
-            # Get product link
-            link_elem = container.find('a')
+            # Get title from h2 or product-name
+            title_elem = container.find(['h2', 'h3', 'p', 'a'])
+            title = ""
             product_url = ""
-            if link_elem and link_elem.get('href'):
-                product_url = normalize_url(link_elem.get('href'), base_url)
             
-            # Get price
+            # Find link in container
+            link_elem = container.find('a', href=lambda x: x and '/product/' in x)
+            if link_elem:
+                product_url = normalize_url(link_elem.get('href'), base_url)
+                # Get title from link if not found elsewhere
+                if not title:
+                    title = clean_text(link_elem.get_text())
+            
+            # Find title if not set yet
+            if not title and title_elem:
+                title = clean_text(title_elem.get_text())
+            
+            # Get price from h4
             price_elem = container.find('h4')
             price_text = price_elem.get_text() if price_elem else ""
             price = parse_price(price_text)
+            
+            # Get image
+            image_url = ""
+            img_elem = container.find('img')
+            if img_elem and img_elem.get('src'):
+                image_url = normalize_url(img_elem.get('src'), base_url)
             
             if title and product_url:
                 products.append({
@@ -115,7 +103,7 @@ def parse_products_listing(html: str, base_url: str, category: str = "", subcate
                     'subcategory': subcategory,
                     'description': "",
                     'review_count': 0,
-                    'image_url': "",
+                    'image_url': image_url,
                     'specification': ""
                 })
         except Exception as e:
@@ -128,8 +116,6 @@ def parse_products_listing(html: str, base_url: str, category: str = "", subcate
 def parse_product_detail(html: str, base_url: str) -> Dict:
     """
     Parse product detail page and extract rich information.
-    Extracts: description, image_url, specification, review_count
-    Returns dict with all extracted details.
     """
     soup = BeautifulSoup(html, 'html.parser')
     details = {
@@ -140,49 +126,34 @@ def parse_product_detail(html: str, base_url: str) -> Dict:
     }
     
     try:
-        # Get product image - try multiple selectors
+        # Get product image
         img_elem = soup.find('img', class_='productImage')
         if not img_elem:
-            img_elem = soup.find('img', class_='product-image')
-        if not img_elem:
-            img_elem = soup.find('img', {'data-product': True})
+            img_elem = soup.find('img')
         
         if img_elem and img_elem.get('src'):
             details['image_url'] = normalize_url(img_elem.get('src'), base_url)
         
-        # Get description - try main content areas
-        desc_elem = soup.find('p', class_='description')
-        if not desc_elem:
-            desc_elem = soup.find('div', class_='description')
-        if not desc_elem:
-            desc_elem = soup.find('p')
-        
+        # Get description - first paragraph
+        desc_elem = soup.find('p')
         if desc_elem:
             details['description'] = clean_text(desc_elem.get_text())
         
-        # Get review count / ratings
-        review_elem = soup.find('p', class_='review-count')
-        if not review_elem:
-            review_elem = soup.find(string=lambda text: text and 'review' in text.lower())
-        
+        # Get review count
+        review_elem = soup.find(string=lambda text: text and 'review' in text.lower())
         if review_elem:
-            text = review_elem.get_text() if hasattr(review_elem, 'get_text') else str(review_elem)
             import re
-            match = re.search(r'\d+', text)
+            text = review_elem if isinstance(review_elem, str) else review_elem.get_text()
+            match = re.search(r'\d+', str(text))
             if match:
                 details['review_count'] = int(match.group())
         
-        # Get specification - try multiple approaches
-        spec_elem = soup.find(string=lambda text: text and 'avail' in text.lower())
+        # Get specification (availability or similar)
+        spec_elem = soup.find(string=lambda text: text and 'in stock' in str(text).lower())
         if spec_elem:
-            parent = spec_elem.parent
+            parent = spec_elem.parent if hasattr(spec_elem, 'parent') else None
             if parent:
                 details['specification'] = clean_text(parent.get_text())
-        
-        if not details['specification']:
-            spec_elem = soup.find('div', class_='specification')
-            if spec_elem:
-                details['specification'] = clean_text(spec_elem.get_text())
         
     except Exception as e:
         print(f"Error parsing product detail: {e}")
@@ -193,29 +164,24 @@ def parse_product_detail(html: str, base_url: str) -> Dict:
 def parse_pagination(html: str, base_url: str) -> Optional[str]:
     """
     Parse product listing page and extract next page URL.
-    Returns URL of next page or None if no next page.
     """
     try:
         soup = BeautifulSoup(html, 'html.parser')
         
-        # Find pagination links
-        pagination = soup.find('ul', class_='pagination')
-        if not pagination:
-            return None
+        # Look for "Next"  link in pagination
+        for link in soup.find_all('a'):
+            text = link.get_text().strip()
+            href = link.get('href', '')
+            
+            if ('next' in text.lower() or '»' in text) and href:
+                return normalize_url(href, base_url)
         
-        # Look for next page link
-        next_link = pagination.find('a', {'aria-label': 'Next'})
-        if not next_link:
-            # Try alternative next button
-            for link in pagination.find_all('a'):
-                if 'next' in link.get_text().lower():
-                    next_link = link
-                    break
+        # Alternative: look for page=N+1 pattern
+        import re
+        current_match = re.search(r'page=(\d+)', str(soup))
         
-        if next_link and next_link.get('href'):
-            return normalize_url(next_link.get('href'), base_url)
-    
     except Exception as e:
         print(f"Error parsing pagination: {e}")
     
     return None
+
